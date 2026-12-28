@@ -524,6 +524,25 @@ func startup(configFlag, dataDir, listenOverride, rtspListenOverride, controlLis
 				} else {
 					vnicMgr = mgr
 				}
+				// Also serve host-local ONVIF (PTZ-only, default :8563) so
+				// co-located recorders like Frigate on the same host don't
+				// hit Linux macvlan host-isolation.
+				ho := onvif.New(ctl.ONVIFBackend(streamURL, control.ONVIFOptions{
+					ExposeAll:  false,
+					StreamInfo: streamInfo,
+				}), user, pass, cfg.ONVIFOpen())
+				ho.Version = control.Version()
+				if hln, herr := net.Listen("tcp", cfg.ONVIF.ListenAddr()); herr == nil {
+					onvifSrv = &http.Server{Handler: ho.Handler(), ReadHeaderTimeout: headerTimeout}
+					go func() {
+						log.Printf("reostream: onvif (host PTZ) listening on %s", hln.Addr())
+						if err := onvifSrv.Serve(hln); err != nil && err != http.ErrServerClosed {
+							log.Printf("reostream: onvif: %v", err)
+						}
+					}()
+				} else {
+					log.Printf("reostream: onvif (host PTZ) listen on %s: %v", cfg.ONVIF.ListenAddr(), herr)
+				}
 			} else {
 				o := onvif.New(ctl.ONVIFBackend(streamURL, control.ONVIFOptions{
 					ExposeAll:  cfg.ONVIF.ExposeAll,

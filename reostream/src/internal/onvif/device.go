@@ -125,7 +125,11 @@ func (s *Server) device(q *request) bool {
 	case "GetServices":
 		var b strings.Builder
 		b.WriteString(`<tds:GetServicesResponse>`)
-		for _, sv := range []struct{ ns, path string }{{nsDevice, pathDevice}, {nsMedia, pathMedia}, {nsPTZ, pathPTZ}} {
+		svcs := []struct{ ns, path string }{{nsDevice, pathDevice}, {nsMedia, pathMedia}, {nsPTZ, pathPTZ}}
+		if s.Events != nil {
+			svcs = append(svcs, struct{ ns, path string }{nsEvents, pathEvents})
+		}
+		for _, sv := range svcs {
 			fmt.Fprintf(&b, `<tds:Service><tds:Namespace>%s</tds:Namespace><tds:XAddr>%s</tds:XAddr>`+
 				`<tds:Version><tt:Major>2</tt:Major><tt:Minor>0</tt:Minor></tds:Version></tds:Service>`, sv.ns, esc(q.xaddr(sv.path)))
 		}
@@ -138,12 +142,21 @@ func (s *Server) device(q *request) bool {
 			`<tds:System DiscoveryResolve="false" DiscoveryBye="false" RemoteDiscovery="false" SystemBackup="false" SystemLogging="false" FirmwareUpgrade="false" HttpFirmwareUpgrade="false" HttpSystemBackup="false" HttpSystemLogging="false" HttpSupportInformation="false"/>`+
 			`</tds:Capabilities></tds:GetServiceCapabilitiesResponse>`)
 	case "GetCapabilities":
+		evXML := ""
+		if s.Events != nil {
+			evXML = `<tt:Events><tt:XAddr>` + esc(q.xaddr(pathEvents)) + `</tt:XAddr>` +
+				`<tt:WSSubscriptionPolicySupport>false</tt:WSSubscriptionPolicySupport>` +
+				`<tt:WSPullPointSupport>true</tt:WSPullPointSupport>` +
+				`<tt:WSPausableSubscriptionManagerInterfaceSupport>false</tt:WSPausableSubscriptionManagerInterfaceSupport>` +
+				`</tt:Events>`
+		}
 		reply(q, `<tds:GetCapabilitiesResponse><tds:Capabilities>`+
 			`<tt:Device><tt:XAddr>`+esc(q.xaddr(pathDevice))+`</tt:XAddr>`+
 			`<tt:Network><tt:IPFilter>false</tt:IPFilter><tt:ZeroConfiguration>false</tt:ZeroConfiguration><tt:IPVersion6>false</tt:IPVersion6><tt:DynDNS>false</tt:DynDNS></tt:Network>`+
 			`<tt:System><tt:DiscoveryResolve>false</tt:DiscoveryResolve><tt:DiscoveryBye>false</tt:DiscoveryBye><tt:RemoteDiscovery>false</tt:RemoteDiscovery><tt:SystemBackup>false</tt:SystemBackup><tt:SystemLogging>false</tt:SystemLogging><tt:FirmwareUpgrade>false</tt:FirmwareUpgrade><tt:SupportedVersions><tt:Major>2</tt:Major><tt:Minor>0</tt:Minor></tt:SupportedVersions></tt:System>`+
 			`<tt:IO><tt:InputConnectors>0</tt:InputConnectors><tt:RelayOutputs>0</tt:RelayOutputs></tt:IO>`+
 			`</tt:Device>`+
+			evXML+
 			`<tt:Media><tt:XAddr>`+esc(q.xaddr(pathMedia))+`</tt:XAddr><tt:StreamingCapabilities>`+
 			`<tt:RTPMulticast>false</tt:RTPMulticast><tt:RTP_TCP>true</tt:RTP_TCP><tt:RTP_RTSP_TCP>true</tt:RTP_RTSP_TCP>`+
 			`</tt:StreamingCapabilities></tt:Media>`+

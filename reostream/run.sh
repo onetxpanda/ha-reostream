@@ -45,6 +45,7 @@ if [ -f "${OPTIONS}" ]; then
       printf 'discovery = %s\n' "${DISCOVERY}"
       echo 'onvif_port = 8000'
       echo 'rtsp_port = 554'
+      echo 'local_onvif_base_port = 8570'
       echo 'dhcp_client = "udhcpc"'
       echo 'dhcp_script = "/usr/local/bin/reostream-dhcp-script"'
       if [ -z "${ONVIF_PASS}" ]; then

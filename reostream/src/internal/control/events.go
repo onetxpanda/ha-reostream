@@ -81,8 +81,9 @@ type eventRelay struct {
 
 	// listen is an in-process reader of every change, HomeKit's motion
 	// sensors. It keeps the relay, and so the cameras' alert connections,
-	// running without MQTT or Frigate. See SetAlertListener.
-	listen func(alarms.Change)
+	// running without MQTT or Frigate. See SetAlertListener / AddAlertListener.
+	listen    func(alarms.Change)
+	listeners []func(alarms.Change)
 }
 
 // SetAlertListener hands every camera alert change to fn, as well as to MQTT
@@ -91,6 +92,18 @@ type eventRelay struct {
 func (s *Server) SetAlertListener(fn func(alarms.Change)) {
 	s.relay.mu.Lock()
 	s.relay.listen = fn
+	s.relay.mu.Unlock()
+	go s.syncRelay()
+}
+
+// AddAlertListener registers an additional in-process alert listener (e.g. ONVIF
+// PullPoint events) without replacing SetAlertListener.
+func (s *Server) AddAlertListener(fn func(alarms.Change)) {
+	if fn == nil {
+		return
+	}
+	s.relay.mu.Lock()
+	s.relay.listeners = append(s.relay.listeners, fn)
 	s.relay.mu.Unlock()
 	go s.syncRelay()
 }
@@ -291,16 +304,18 @@ func (s *Server) syncRelay() {
 	}
 	s.relay.mu.Lock()
 	listen := s.relay.listen
+	extraListeners := append(([]func(alarms.Change))(nil), s.relay.listeners...)
 	s.relay.mu.Unlock()
+	hasListen := listen != nil || len(extraListeners) > 0
 	key := ""
 	// Each of these needs the cameras' own alerts heard: an auto reply
 	// does even with nothing to send them to.
-	if ev.MQTT != "" || ev.Frigate != "" || listen != nil || len(ev.Webhooks) > 0 || len(pressRulesKey(cfg.Cameras)) > 0 {
+	if ev.MQTT != "" || ev.Frigate != "" || hasListen || len(ev.Webhooks) > 0 || len(pressRulesKey(cfg.Cameras)) > 0 {
 		b, _ := json.Marshal(ev)
 		t, _ := json.Marshal(topics)
 		d, _ := json.Marshal(discovery)
 		l, _ := json.Marshal([]any{lightRules(cfg.Cameras), soundRules(cfg.Cameras), pressRulesKey(cfg.Cameras), markRules(cfg)})
-		key = string(b) + "|" + strings.Join(names, ",") + "|" + string(t) + "|" + string(d) + "|" + fmt.Sprint(listen != nil) + "|" + string(l)
+		key = string(b) + "|" + strings.Join(names, ",") + "|" + string(t) + "|" + string(d) + "|" + fmt.Sprint(hasListen, len(extraListeners)) + "|" + string(l)
 	}
 	s.relay.mu.Lock()
 	defer s.relay.mu.Unlock()
@@ -426,6 +441,9 @@ func (s *Server) syncRelay() {
 		}
 		if listen != nil {
 			listen(c)
+		}
+		for _, fn := range extraListeners {
+			fn(c)
 		}
 		if mq != nil {
 			if c.On && len(discovery) > 0 {

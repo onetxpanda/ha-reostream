@@ -21,8 +21,13 @@ const (
 	nsDevice = "http://www.onvif.org/ver10/device/wsdl"
 	nsMedia  = "http://www.onvif.org/ver10/media/wsdl"
 	nsPTZ    = "http://www.onvif.org/ver20/ptz/wsdl"
+	nsEvents = "http://www.onvif.org/ver10/events/wsdl"
 	nsSchema = "http://www.onvif.org/ver10/schema"
 	nsError  = "http://www.onvif.org/ver10/error"
+	nsWSNT   = "http://docs.oasis-open.org/wsn/b-2"
+	nsWSA    = "http://www.w3.org/2005/08/addressing"
+	nsTNS1   = "http://www.onvif.org/ver10/topics"
+	nsWSTOP  = "http://docs.oasis-open.org/wsn/t-1"
 )
 
 // maxRequest bounds a request body; Frigate's are well under 4 KiB.
@@ -107,8 +112,8 @@ func writeEnvelope(w http.ResponseWriter, status int, inner []byte) {
 	w.Header().Set("Content-Type", "application/soap+xml; charset=utf-8")
 	w.WriteHeader(status)
 	fmt.Fprintf(w, `<?xml version="1.0" encoding="UTF-8"?>`+
-		`<env:Envelope xmlns:env="%s" xmlns:tds="%s" xmlns:trt="%s" xmlns:tptz="%s" xmlns:tt="%s" xmlns:ter="%s">`+
-		`<env:Body>`, nsSOAP, nsDevice, nsMedia, nsPTZ, nsSchema, nsError)
+		`<env:Envelope xmlns:env="%s" xmlns:tds="%s" xmlns:trt="%s" xmlns:tptz="%s" xmlns:tev="%s" xmlns:tt="%s" xmlns:ter="%s" xmlns:wsnt="%s" xmlns:wsa="%s" xmlns:tns1="%s" xmlns:wstop="%s">`+
+		`<env:Body>`, nsSOAP, nsDevice, nsMedia, nsPTZ, nsEvents, nsSchema, nsError, nsWSNT, nsWSA, nsTNS1, nsWSTOP)
 	w.Write(inner)
 	io.WriteString(w, `</env:Body></env:Envelope>`)
 }

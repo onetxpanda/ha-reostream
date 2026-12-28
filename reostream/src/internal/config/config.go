@@ -279,6 +279,10 @@ type ONVIFConfig struct {
 	DHCPClient string `toml:"dhcp_client"`
 	// DHCPScript is the udhcpc hook script path (default "/usr/local/bin/reostream-dhcp-script").
 	DHCPScript string `toml:"dhcp_script"`
+	// LocalONVIFBasePort, when > 0, exposes one per-camera ONVIF server on
+	// 127.0.0.1:(base+i) so co-located HA ONVIF integrations can connect
+	// directly over loopback without Linux macvlan host-isolation.
+	LocalONVIFBasePort int `toml:"local_onvif_base_port"`
 }
 
 // ONVIFOpen is ONVIF letting any request in: allow_no_password with no

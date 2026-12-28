@@ -1,5 +1,5 @@
 name: Reostream
-version: "0.3.1"
+version: "0.3.2"
 slug: reostream
 description: Single-connection Reolink Baichuan proxy serving local RTSP for go2rtc and per-camera virtual ONVIF/RTSP devices over DHCP macvlan for UniFi Protect.
 url: https://github.com/onetxpanda/ha-reostream

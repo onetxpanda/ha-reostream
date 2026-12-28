@@ -24,25 +24,28 @@ import (
 
 // VNICCamera describes one camera to expose on its own macvlan + netns + DHCP.
 type VNICCamera struct {
-	Name    string
-	Model   string
-	MAC     string // optional override; deterministic LAA MAC when empty
-	Backend Backend
+	Name         string
+	Model        string
+	MAC          string // optional override; deterministic LAA MAC when empty
+	Backend      Backend
+	LocalBackend Backend // optional loopback ONVIF backend (points RTSP at local RTSP port)
+	Events       *EventBroker
 }
 
 // VNICConfig configures per-camera virtual NICs.
 type VNICConfig struct {
-	ParentInterface string
-	ONVIFPort       int
-	RTSPPort        int
-	LocalRTSPAddr   string
-	User, Pass      string
-	Open            bool
-	Version         string
-	Discovery       bool
-	DHCPClient      string
-	DHCPScript      string
-	Cameras         []VNICCamera
+	ParentInterface    string
+	ONVIFPort          int
+	RTSPPort           int
+	LocalONVIFBasePort int
+	LocalRTSPAddr      string
+	User, Pass         string
+	Open               bool
+	Version            string
+	Discovery          bool
+	DHCPClient         string
+	DHCPScript         string
+	Cameras            []VNICCamera
 }
 
 // VNICStatus reports the current identity and DHCP address of a virtual NIC.
@@ -64,15 +67,17 @@ type VNICManager struct {
 }
 
 type camVNIC struct {
-	camera   string
-	hostname string
-	mac      string
-	ns       netns.NsHandle
-	nlh      *netlink.Handle
-	onvifLn  net.Listener
-	rtspLn   net.Listener
-	httpSrv  *http.Server
-	onvifSrv *Server
+	camera       string
+	hostname     string
+	mac          string
+	ns           netns.NsHandle
+	nlh          *netlink.Handle
+	onvifLn      net.Listener
+	rtspLn       net.Listener
+	httpSrv      *http.Server
+	onvifSrv     *Server
+	localOnvifLn net.Listener
+	localHTTPSrv *http.Server
 
 	mu     sync.RWMutex
 	ipv4   string
@@ -149,8 +154,8 @@ func StartVNICs(parentCtx context.Context, cfg VNICConfig) (*VNICManager, error)
 	ctx, cancel := context.WithCancel(parentCtx)
 	mgr := &VNICManager{ctx: ctx, cancel: cancel}
 
-	for _, cam := range cfg.Cameras {
-		v, err := startOneVNIC(ctx, parent, cam, cfg)
+	for idx, cam := range cfg.Cameras {
+		v, err := startOneVNIC(ctx, parent, idx, cam, cfg)
 		if err != nil {
 			log.Printf("onvif-vnic: %s: failed to start: %v", cam.Name, err)
 			continue
@@ -164,7 +169,7 @@ func StartVNICs(parentCtx context.Context, cfg VNICConfig) (*VNICManager, error)
 	return mgr, nil
 }
 
-func startOneVNIC(ctx context.Context, parent netlink.Link, cam VNICCamera, cfg VNICConfig) (*camVNIC, error) {
+func startOneVNIC(ctx context.Context, parent netlink.Link, idx int, cam VNICCamera, cfg VNICConfig) (*camVNIC, error) {
 	var mac net.HardwareAddr
 	if cam.MAC != "" {
 		parsed, err := net.ParseMAC(cam.MAC)
@@ -364,6 +369,7 @@ func startOneVNIC(ctx context.Context, parent netlink.Link, cam VNICCamera, cfg 
 	o.HwAddress = v.mac
 	o.Model = model
 	o.NetInfo = v.netInfo
+	o.Events = cam.Events
 	v.onvifSrv = o
 
 	v.httpSrv = &http.Server{Handler: o.Handler(), ReadHeaderTimeout: 10 * time.Second}
@@ -374,6 +380,35 @@ func startOneVNIC(ctx context.Context, parent netlink.Link, cam VNICCamera, cfg 
 			}
 		}
 	}()
+
+	// Optional loopback ONVIF listener on 127.0.0.1:(base+idx) so co-located
+	// Home Assistant Core can connect directly over loopback (1-hop, native
+	// Baichuan motion events, no Linux macvlan host-isolation).
+	if cfg.LocalONVIFBasePort > 0 && cam.LocalBackend != nil {
+		lport := cfg.LocalONVIFBasePort + idx
+		if lln, lerr := net.Listen("tcp4", fmt.Sprintf("127.0.0.1:%d", lport)); lerr == nil {
+			lo := New(cam.LocalBackend, cfg.User, cfg.Pass, cfg.Open)
+			lo.Version = cfg.Version
+			lo.HwAddress = v.mac
+			lo.Model = model
+			lo.Events = cam.Events
+			lo.NetInfo = func(reqHost string) (string, string, string, int) {
+				return "lo", v.mac, "127.0.0.1", 8
+			}
+			v.localOnvifLn = lln
+			v.localHTTPSrv = &http.Server{Handler: lo.Handler(), ReadHeaderTimeout: 10 * time.Second}
+			go func() {
+				log.Printf("onvif-vnic: %s: loopback ONVIF listening on 127.0.0.1:%d (mac=%s)", cam.Name, lport, v.mac)
+				if err := v.localHTTPSrv.Serve(lln); err != nil && err != http.ErrServerClosed {
+					if ctx.Err() == nil {
+						log.Printf("onvif-vnic: %s: loopback onvif serve: %v", cam.Name, err)
+					}
+				}
+			}()
+		} else {
+			log.Printf("onvif-vnic: %s: loopback ONVIF listen on 127.0.0.1:%d failed: %v", cam.Name, lport, lerr)
+		}
+	}
 
 	// Splice RTSP TCP connections arriving on camNS :554 to local reostream RTSP.
 	go v.serveRTSPProxy(ctx, cfg.LocalRTSPAddr)
@@ -578,6 +613,12 @@ func (m *VNICManager) Close() {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	for _, v := range m.nics {
+		if v.localHTTPSrv != nil {
+			_ = v.localHTTPSrv.Close()
+		}
+		if v.localOnvifLn != nil {
+			_ = v.localOnvifLn.Close()
+		}
 		if v.httpSrv != nil {
 			_ = v.httpSrv.Close()
 		}

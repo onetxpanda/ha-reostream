@@ -104,6 +104,8 @@ type Server struct {
 	// NetInfo optionally provides (ifName, hwAddr, ipv4, prefix) when serving
 	// on a socket owned by a separate network namespace.
 	NetInfo func(reqHost string) (ifName, hwAddr, ipv4 string, prefix int)
+	// Events, when non-nil, enables ONVIF PullPoint event notifications.
+	Events *EventBroker
 }
 
 // New serves b, checking requests against user and pass, or letting any
@@ -124,6 +126,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST "+pathDevice, s.serve(s.device))
 	mux.HandleFunc("POST "+pathMedia, s.serve(s.media))
 	mux.HandleFunc("POST "+pathPTZ, s.serve(s.ptz))
+	mux.HandleFunc("POST "+pathEvents, s.serve(s.events))
 	mux.HandleFunc("GET /onvif/snapshot/{token}", s.serveSnapshot)
 	return mux
 }

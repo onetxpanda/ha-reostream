@@ -8,24 +8,27 @@ import (
 )
 
 type VNICCamera struct {
-	Name    string
-	Model   string
-	MAC     string
-	Backend Backend
+	Name         string
+	Model        string
+	MAC          string
+	Backend      Backend
+	LocalBackend Backend
+	Events       *EventBroker
 }
 
 type VNICConfig struct {
-	ParentInterface string
-	ONVIFPort       int
-	RTSPPort        int
-	LocalRTSPAddr   string
-	User, Pass      string
-	Open            bool
-	Version         string
-	Discovery       bool
-	DHCPClient      string
-	DHCPScript      string
-	Cameras         []VNICCamera
+	ParentInterface    string
+	ONVIFPort          int
+	RTSPPort           int
+	LocalONVIFBasePort int
+	LocalRTSPAddr      string
+	User, Pass         string
+	Open               bool
+	Version            string
+	Discovery          bool
+	DHCPClient         string
+	DHCPScript         string
+	Cameras            []VNICCamera
 }
 
 type VNICStatus struct {

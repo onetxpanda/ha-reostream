@@ -25,6 +25,7 @@ import (
 	// clock, which TZ sets only if Go can find the zone.
 	_ "time/tzdata"
 
+	"github.com/VoltTech21/reostream/internal/alarms"
 	"github.com/VoltTech21/reostream/internal/baichuan"
 	"github.com/VoltTech21/reostream/internal/config"
 	"github.com/VoltTech21/reostream/internal/control"
@@ -492,8 +493,14 @@ func startup(configFlag, dataDir, listenOverride, rtspListenOverride, controlLis
 				vnicStreamURL := func(path string) string {
 					return fmt.Sprintf("rtsp://0.0.0.0:%d/%s", vnicRTSPPort, url.PathEscape(path))
 				}
+				localStreamURL := func(path string) string {
+					return fmt.Sprintf("rtsp://0.0.0.0:%s/%s", localRTSPPort, url.PathEscape(path))
+				}
+				brokers := make(map[string]*onvif.EventBroker, len(cfg.Cameras))
 				var vcams []onvif.VNICCamera
 				for _, c := range cfg.Cameras {
+					eb := onvif.NewEventBroker(c.Name)
+					brokers[c.Name] = eb
 					vcams = append(vcams, onvif.VNICCamera{
 						Name:  c.Name,
 						Model: "Reolink " + c.Name,
@@ -503,21 +510,33 @@ func startup(configFlag, dataDir, listenOverride, rtspListenOverride, controlLis
 							CameraFilter: c.Name,
 							StreamInfo:   streamInfo,
 						}),
+						LocalBackend: ctl.ONVIFBackend(localStreamURL, control.ONVIFOptions{
+							ExposeAll:    true,
+							CameraFilter: c.Name,
+							StreamInfo:   streamInfo,
+						}),
+						Events: eb,
 					})
 				}
+				ctl.AddAlertListener(func(c alarms.Change) {
+					if eb := brokers[c.Camera]; eb != nil {
+						eb.Publish(c.Kind, c.On, c.Time)
+					}
+				})
 				mgr, err := onvif.StartVNICs(supCtx, onvif.VNICConfig{
-					ParentInterface: cfg.ONVIF.ParentInterface,
-					ONVIFPort:       vnicONVIFPort,
-					RTSPPort:        vnicRTSPPort,
-					LocalRTSPAddr:   "127.0.0.1:" + localRTSPPort,
-					User:            user,
-					Pass:            pass,
-					Open:            cfg.ONVIFOpen(),
-					Version:         control.Version(),
-					Discovery:       cfg.ONVIF.Discovery,
-					DHCPClient:      cfg.ONVIF.DHCPClient,
-					DHCPScript:      cfg.ONVIF.DHCPScript,
-					Cameras:         vcams,
+					ParentInterface:    cfg.ONVIF.ParentInterface,
+					ONVIFPort:          vnicONVIFPort,
+					RTSPPort:           vnicRTSPPort,
+					LocalONVIFBasePort: cfg.ONVIF.LocalONVIFBasePort,
+					LocalRTSPAddr:      "127.0.0.1:" + localRTSPPort,
+					User:               user,
+					Pass:               pass,
+					Open:               cfg.ONVIFOpen(),
+					Version:            control.Version(),
+					Discovery:          cfg.ONVIF.Discovery,
+					DHCPClient:         cfg.ONVIF.DHCPClient,
+					DHCPScript:         cfg.ONVIF.DHCPScript,
+					Cameras:            vcams,
 				})
 				if err != nil {
 					log.Printf("reostream: onvif per_camera_macvlan: %v", err)

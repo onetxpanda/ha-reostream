@@ -1,0 +1,48 @@
+name: Reostream
+version: "0.3.0"
+slug: reostream
+description: Single-connection Reolink Baichuan proxy serving local RTSP for go2rtc and per-camera virtual ONVIF/RTSP devices over DHCP macvlan for UniFi Protect.
+url: https://github.com/onetxpanda/ha-reostream
+arch:
+  - amd64
+  - aarch64
+init: false
+startup: services
+boot: auto
+host_network: true
+privileged:
+  - NET_ADMIN
+  - NET_RAW
+  - SYS_ADMIN
+apparmor: false
+ingress: true
+ingress_port: 8562
+panel_icon: mdi:cctv
+panel_title: Reostream
+watchdog: tcp://[HOST]:8562
+backup_exclude:
+  - "clips/*"
+  - "clips/*/*"
+options:
+  rtsp_port: 8561
+  onvif_username: "onvif"
+  onvif_password: ""
+  per_camera_macvlan: true
+  parent_interface: "auto"
+  discovery: true
+  cameras: []
+schema:
+  rtsp_port: port
+  onvif_username: str
+  onvif_password: password?
+  per_camera_macvlan: bool
+  parent_interface: str
+  discovery: bool
+  cameras:
+    - name: str
+      address: str
+      username: str
+      password: password
+      streams: str?
+      mac: str?
+      hold_picture: bool?

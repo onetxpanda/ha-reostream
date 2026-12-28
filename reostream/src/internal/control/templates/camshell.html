@@ -1,0 +1,111 @@
+{{/*
+  camshell.html: the header every camera page shares (camshell.go's camHead),
+  per the redesign: camera switcher with previous / next and the [ ] keys,
+  state, model, address, firmware, a link to the camera's own page, then the
+  Live and Settings tabs. "catnav" is the Settings tab's category list.
+*/}}
+{{define "camhead"}}
+<header class="camhead">
+<div class="camhead-row">
+{{if .Prev}}<a class="camhead-step camhead-prev" href="{{at (.SwitchHref .Prev)}}" data-key="[" aria-label="Previous camera: {{.Prev}}">&#8249;</a>{{end}}
+<label class="camhead-pick">
+<span class="visually-hidden">Camera</span>
+<select onchange="location.href=this.value">
+{{$h := .}}{{range .Cameras}}<option value="{{at ($h.SwitchHref .Name)}}"{{if eq .Name $h.Name}} selected{{end}}>{{.Name}}</option>{{end}}
+</select>
+</label>
+{{if .Next}}<a class="camhead-step camhead-next" href="{{at (.SwitchHref .Next)}}" data-key="]" aria-label="Next camera: {{.Next}}">&#8250;</a>{{end}}
+<span class="camhead-facts">
+<span class="statebadge state-{{.State}}" data-badge="{{.Name}}"><span class="dot" style="background:currentColor"></span><span class="statebadge-label">{{stateLabel .State}}</span></span>
+{{with .Model}}<span>{{.}}</span>{{end}}
+<a class="mono camhead-ip" href="http://{{.Address}}" target="_blank" rel="noopener noreferrer" title="Open the camera's own page">{{.Address}}&nbsp;&#8599;</a>
+{{with .Firmware}}<span class="mono">{{.}}</span>{{end}}
+{{if .HasBattery}}<span class="mono"{{if .Charging}} title="Charging"{{end}}>Battery {{.Battery}}%{{if .Charging}} &#9889; charging{{end}}</span>{{end}}
+{{with .WiFi}}<span class="mono" title="Wi-Fi signal strength: closer to 0 is stronger; weaker than about -70 dBm tends to drop frames">Wi-Fi {{.}} dBm</span>{{end}}
+</span>
+<details class="camhead-rename">
+<summary title="Rename this camera">Rename</summary>
+<form method="post" action="{{base}}/cameras/{{.Name}}/rename">
+<label class="field"><span class="label">Name</span><input type="text" name="display" value="{{.Name}}" required></label>
+{{with .DeviceName}}<button type="button" class="quiet rename-take" data-name="{{.}}">Use the camera's name: {{.}}</button>{{end}}
+<label class="check"><input type="checkbox" name="oncamera" value="1"> Also set this name on the camera (the Reolink app and the name on the picture)</label>
+<p class="hint">Stream URLs use it as lower case, digits and _: "Front Door" becomes front_door. Update Frigate if it changes.</p>
+<button type="submit">Save name</button>
+</form>
+</details>
+</div>
+<nav class="tabs camtabs">
+<a href="{{base}}/cameras/{{.Name}}"{{if eq .Tab "live"}} aria-current="page"{{end}}>Live</a>
+{{if .HasClips}}<a href="{{base}}/cameras/{{.Name}}/recordings"{{if eq .Tab "recordings"}} aria-current="page"{{end}}>Recordings</a>{{end}}
+<a href="{{base}}/cameras/{{.Name}}/settings/image"{{if eq .Tab "settings"}} aria-current="page"{{end}}>Settings</a>
+{{if gt (len .Cameras) 1}}<span class="camtabs-hint">press <kbd>[</kbd> <kbd>]</kbd> to switch camera</span>{{end}}
+</nav>
+</header>
+<script>
+// "Use the camera's name" copies the camera's own name into the field.
+document.addEventListener('click', function (e) {
+  var b = e.target.closest('.rename-take');
+  if (!b) return;
+  var f = b.closest('form').querySelector('input[name=display]');
+  f.value = b.dataset.name;
+  f.focus();
+});
+// [ and ] step through the cameras, like the redesign. Not while typing.
+document.addEventListener('keydown', function (e) {
+  if (e.key !== '[' && e.key !== ']') return;
+  if (e.metaKey || e.ctrlKey || e.altKey) return;
+  var t = e.target && e.target.tagName;
+  if (t === 'INPUT' || t === 'SELECT' || t === 'TEXTAREA') return;
+  var a = document.querySelector('.camhead-step[data-key="' + e.key + '"]');
+  if (a) location.href = a.getAttribute('href');
+});
+</script>
+{{end}}
+
+{{define "catnav"}}
+<nav class="catnav" aria-label="Settings">
+{{range .Nav}}
+<p class="catnav-title">{{.Title}}</p>
+<ul>
+{{range .Items}}<li><a href="{{at (.Href)}}"{{if .Current}} aria-current="page"{{end}}>{{.Label}}</a></li>{{end}}
+</ul>
+{{end}}
+</nav>
+{{end}}
+
+{{define "tierlegend"}}
+<div class="tierbar" aria-label="What each dot before a setting means">
+<span class="tierbar-lead">Dot before each setting:</span>
+<span><span class="tier tier-instant"></span>Instant</span>
+<span><span class="tier tier-interruption"></span>Interruption</span>
+<span><span class="tier tier-reboot"></span>Restarts</span>
+<span><span class="tier tier-untested"></span>Untested</span>
+<span class="tierbar-changed"><span class="changed"></span>changed from default</span>
+</div>
+{{end}}
+
+{{/* camsettings opens and closes the Settings tab frame around a page's
+     own sections: "camsettings-open" before them, "camsettings-close" after. */}}
+{{define "camsettings-open"}}
+{{template "camhead" .}}
+<div class="cam-settings">
+{{template "catnav" .}}
+<div class="cam-pane">
+{{template "tierlegend"}}
+{{end}}
+{{define "camsettings-close"}}
+</div>
+</div>
+{{end}}
+
+{{/* The small "i" after a label: one line of explanation, on hover or tap.
+     The page script (layout.html) opens and closes it. */}}
+{{/* playerctl: play/pause and sound for a player whose picture is turned
+     (#15). The turn is a CSS rotation of the <video>, which turns its own
+     controls with it, so those are hidden and these sit on the player box,
+     outside the turned element. snapshot.js (reostreamTurn) shows them. */}}
+{{define "playerctl"}}<div class="live-ctl" hidden>
+<button type="button" class="live-ctl-btn" data-ctl="play" aria-label="Pause" title="Pause"><svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor"><path class="ic-pause" d="M7 5h3v14H7zM14 5h3v14h-3z"/><path class="ic-play" d="M8 5v14l11-7z" hidden/></svg></button>
+<button type="button" class="live-ctl-btn" data-ctl="sound" aria-label="Sound on" title="Sound on"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9h4l5-4v14l-5-4H4z" fill="currentColor"/><path class="ic-on" d="M16 9a4 4 0 0 1 0 6M18.5 6.5a8 8 0 0 1 0 11" hidden/><path class="ic-off" d="M16 9l5 6M21 9l-5 6"/></svg></button>
+</div>{{end}}
+{{define "info"}}<span class="info-wrap"><button type="button" class="info" aria-label="About this setting" aria-expanded="false">i</button><span class="info-pop" role="tooltip">{{.}}</span></span>{{end}}

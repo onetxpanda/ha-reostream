@@ -1,0 +1,25 @@
+{{/*
+  Accounts: read only. See accounts.go for why there is no form on this
+  page at all, not even a disabled one. The reason is now behind a !
+  rather than three lines above the content: it is a caveat, and the READ
+  ONLY tag is what the reader actually needs at a glance.
+*/}}
+{{define "body"}}
+{{template "camsettings-open" .Head}}
+
+<section>
+<div style="display:flex;align-items:baseline;gap:8px">
+<h2>Accounts</h2>
+<span class="tag">READ ONLY</span>
+</div>
+<details class="help warn">
+<summary><span class="mark">!</span>Why this is read only</summary>
+<p>Message 59 turned out to be a write sitting in this project's read sweep, and nobody has established what it does. Until somebody deliberately does, there is no way to change an account here: that is a way to lock yourself out of your own camera with no way back short of a factory reset.</p>
+</details>
+{{if .Err}}<p class="outcome-refused">{{.Err}}</p>{{end}}
+{{if .XML}}
+<pre class="doc">{{.XML}}</pre>
+{{end}}
+</section>
+{{template "camsettings-close"}}
+{{end}}

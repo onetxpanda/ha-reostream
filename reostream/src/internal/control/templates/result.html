@@ -1,0 +1,41 @@
+{{/*
+  result.html: what a write from the RAW BLOCK EDITOR lands on, and only
+  that. Outcome, detail, the whole document before, the whole document
+  after, and a restore.
+
+  It is deliberately unchanged, and deliberately no longer shared. A
+  curated setting, the floodlight and the NTP form used to render this too,
+  which meant an ordinary "turn the timestamp overlay off" answered with a
+  page of XML whose only way onward was "restore previous"; those three now
+  redirect back to the page the setting lives on with a one-line banner
+  (see flash.go). The Advanced page keeps this because the exact
+  before/after bytes ARE what an operator came there to read.
+*/}}
+{{define "body"}}
+<h1>{{.Title}}</h1>
+
+<div class="card">
+<p>Outcome: <strong class="outcome-{{.Outcome}}">{{.Outcome}}</strong></p>
+<p>{{.Detail}}</p>
+
+{{if .Before}}
+<h2>Before</h2>
+<pre style="overflow:auto">{{.Before}}</pre>
+{{end}}
+{{if .After}}
+<h2>After</h2>
+<pre style="overflow:auto">{{.After}}</pre>
+{{end}}
+
+{{if .RestoreAction}}
+<h2>Restore</h2>
+<p class="hint">Send the "Before" value back through the same verified write path.</p>
+<form method="post" action="{{at (.RestoreAction)}}" onsubmit="return confirm('Restore the previous value?')">
+{{range $k, $v := .RestoreHidden}}<input type="hidden" name="{{$k}}" value="{{$v}}">
+{{end}}
+<input type="hidden" name="{{.RestoreParam}}" value="{{.RestoreValue}}">
+<button type="submit">restore previous</button>
+</form>
+{{end}}
+</div>
+{{end}}

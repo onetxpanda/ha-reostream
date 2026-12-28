@@ -1,0 +1,274 @@
+{{/*
+  dashboard.html: one card per CAMERA, not per stream, laid out as a grid.
+  statusCard (dashboard.go) carries everything one camera is doing.
+
+  Three things changed from the previous version of this page:
+
+    - the tile shows the camera's last keyframe (GET /<cam>.keyframe),
+      which costs the daemon no decode, instead of a black rectangle. The
+      live stream still starts only when the tile is pressed.
+    - each camera has ONE state pill, beside its name. The per-stream dots
+      remain, because a camera can be up with one stream sick.
+    - a camera that is down gets a fleet-level line above the grid rather
+      than a red row inside a card, so it is found without scanning.
+
+  Card.State is the camera-level state; see NOTES.md for the small Go
+  change that supplies it.
+*/}}
+{{define "body"}}
+<div class="pagehead">
+<div>
+<h1>Fleet</h1>
+<p class="subtitle">{{.HealthyCount}} of {{len .Cards}} cameras are healthy.</p>
+</div>
+<div class="actions">
+<a class="add-cam" href="{{base}}/setup">+ Add camera</a>
+</div>
+</div>
+
+{{template "flash" .Flash}}
+
+{{range .Alerts}}
+<div class="alert">
+<span>{{.Sentence}}</span>
+<code class="exact">{{.Detail}}</code>
+<a href="{{base}}/cameras/{{.Camera}}">Open {{.Camera}} &rarr;</a>
+</div>
+{{end}}
+
+{{if .Cards}}
+<div class="fleet-controls">
+<span class="fc-label">View</span>
+<div class="seg fleet-view" role="group" aria-label="Fleet layout">
+<button type="button" data-view="cards">Cards</button>
+<button type="button" data-view="list">List</button>
+</div>
+<button type="button" class="fleet-arrange" aria-pressed="false" title="Drag the cameras into the order you want">Arrange</button>
+<span class="fc-label fc-show">Show</span>
+<div class="fleet-show" role="group" aria-label="What to show on each camera">
+<button type="button" data-show="name">Name</button>
+<button type="button" data-show="address">Address</button>
+<button type="button" data-show="stats">Stats</button>
+<button type="button" data-show="uptime">Uptime</button>
+</div>
+</div>
+{{end}}
+
+<div class="fleet view-cards" id="fleet">
+{{range .Cards}}
+{{$camera := .Camera}}
+{{/* One Fleet card, laid out to match the redesign's Cards view: the tile
+     with a state badge in its corner and a Live affordance, then the name,
+     address, per-stream stats, and a Settings button. The tile-name is the
+     overlay the compact Grid view shows instead of the card body. */}}
+<div class="card camcard" data-camera="{{$camera}}">
+<div class="camcard-tile">
+{{template "cameravideo" .}}
+<span class="tile-state state-{{.State}}"><span class="d"></span><span class="tile-state-label">{{stateLabel .State}}</span></span>
+{{if and .Tile.Battery (ge .Tile.Level 0)}}<span class="tile-battery{{if lt .Tile.Level 20}} low{{end}}" title="Battery">{{.Tile.Level}}%</span>{{end}}
+<a class="tile-name" href="{{base}}/cameras/{{$camera}}"><span class="dot state-{{.State}}"></span>{{$camera}}</a>
+</div>
+<div class="camcard-body">
+
+<div class="camcard-head">
+<a class="cam-name" href="{{base}}/cameras/{{$camera}}">{{$camera}}</a>
+{{if .Address}}<a class="exact camaddr" href="http://{{.Address}}" target="_blank" rel="noopener noreferrer" title="Open the camera's own page">{{.Address}}&nbsp;&#8599;</a>{{end}}
+{{/* In the name row: on Cards it wraps to a line of its own under the
+     name, in List it sits beside the address. */}}
+<div class="uptime" title="{{.Uptime.Title}}"{{if not .Uptime.Have}} hidden{{end}}>
+<span class="uptime-label">Uptime, 24h</span>
+<div class="uptime-strip" aria-label="Uptime, last 24 hours">{{range .Uptime.Bars}}<span class="ub {{.Class}}" title="{{.Title}}"></span>{{end}}</div>
+</div>
+<a class="camcard-gear" href="{{base}}/cameras/{{$camera}}/settings/image" aria-label="{{$camera}} settings" title="Settings"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.7"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg></a>
+</div>
+
+{{if not .Streams}}
+<p class="hint">No status yet.</p>
+{{end}}
+
+{{if .Streams}}
+<div class="streams">
+{{range .Streams}}
+<div class="streamline" data-stream="{{.Stream}}">
+<span class="stream-name"><span class="dot state-{{.State}}" style="background:currentColor"></span>{{.Stream}}</span>
+{{if .Codec}}<span class="dim">{{.Codec}}</span>{{end}}
+<span class="s-fps">{{printf "%.1f" .FPS}} fps</span>
+<span class="s-mb">{{.MbpsBitrate}} Mb</span>
+<span class="s-restarts"{{if .LastError}} title="last error: {{.LastError}}"{{else}} hidden{{end}}>{{.Restarts}} restarts &#9432;</span>
+</div>
+{{end}}
+</div>
+{{end}}
+
+
+</div>
+</div>
+{{end}}
+</div>
+
+<script>
+// Fleet layout (Cards/Grid/List) and what each camera shows (name/address/
+// stats), remembered per browser. No backend -- it only sets classes the
+// stylesheet reads, kept independent so switching view never loses the
+// show/hide choices.
+(function () {
+  var fleet = document.getElementById('fleet');
+  if (!fleet) return;
+  function lsGet(k, d) { try { return localStorage.getItem(k); } catch (e) { return d; } }
+  function lsSet(k, v) { try { localStorage.setItem(k, v); } catch (e) { /* ignore */ } }
+
+  var viewSeg = document.querySelector('.fleet-view');
+  function applyView(v) {
+    fleet.classList.remove('view-cards', 'view-grid', 'view-list');
+    fleet.classList.add('view-' + v);
+    if (viewSeg) viewSeg.querySelectorAll('button').forEach(function (b) {
+      b.setAttribute('aria-pressed', b.dataset.view === v ? 'true' : 'false');
+    });
+    lsSet('reostream.fleetView', v);
+  }
+  var v = lsGet('reostream.fleetView', 'cards') || 'cards';
+  applyView(v === 'list' ? 'list' : 'cards');
+  if (viewSeg) viewSeg.addEventListener('click', function (e) {
+    var b = e.target.closest('button[data-view]');
+    if (b) applyView(b.dataset.view);
+  });
+
+  var showGroup = document.querySelector('.fleet-show');
+  var hidden = (lsGet('reostream.fleetHidden', '') || '').split(',').filter(Boolean);
+  function applyShow() {
+    ['name', 'address', 'stats', 'uptime'].forEach(function (k) {
+      var off = hidden.indexOf(k) >= 0;
+      fleet.classList.toggle('hide-' + k, off);
+      if (showGroup) {
+        var b = showGroup.querySelector('button[data-show="' + k + '"]');
+        if (b) b.setAttribute('aria-pressed', off ? 'false' : 'true');
+      }
+    });
+  }
+  applyShow();
+  if (showGroup) showGroup.addEventListener('click', function (e) {
+    var b = e.target.closest('button[data-show]');
+    if (!b) return;
+    var k = b.dataset.show, i = hidden.indexOf(k);
+    if (i >= 0) hidden.splice(i, 1); else hidden.push(k);
+    lsSet('reostream.fleetHidden', hidden.join(','));
+    applyShow();
+  });
+
+  // Card order is the order of the cameras in the config file, so it is
+  // the same in every browser and on the Wall and the sidebar. Arrange
+  // makes the cards draggable by mouse or finger; while it is on, nothing
+  // inside a card takes a click, so a drag never opens or plays one. Done
+  // saves the new order and moves the sidebar's entries to match.
+  function cards() { return Array.prototype.slice.call(fleet.querySelectorAll('.camcard')); }
+  function currentOrder() { return cards().map(function (c) { return c.dataset.camera; }).join(','); }
+
+  var arrange = document.querySelector('.fleet-arrange');
+  var drag = null, lastX = 0, lastY = 0, edge = 0, before = '';
+  if (arrange) arrange.addEventListener('click', function () {
+    var on = !fleet.classList.contains('arranging');
+    if (on) {
+      before = currentOrder();
+    } else if (currentOrder() !== before) {
+      arrange.disabled = true;
+      arrange.textContent = 'Saving';
+      fetch('{{base}}/fleet/order', { method: 'POST', body: new URLSearchParams({ order: currentOrder() }) })
+        .then(function (r) {
+          if (!r.ok) return r.text().then(function (t) { throw new Error(t); });
+          // Moving the sidebar's entries rather than reloading keeps every
+          // tile's picture and stream playing.
+          var rail = document.querySelector('.sidebar ul.cameras');
+          if (rail) currentOrder().split(',').forEach(function (n) {
+            var a = rail.querySelector('a[data-rail="' + CSS.escape(n) + '"]');
+            if (a) rail.appendChild(a.parentNode);
+          });
+          arrange.disabled = false;
+          fleet.classList.remove('arranging');
+          arrange.setAttribute('aria-pressed', 'false');
+          arrange.textContent = 'Arrange';
+        })
+        .catch(function (e) {
+          arrange.disabled = false;
+          arrange.textContent = 'Done';
+          alert('The new order was not saved: ' + e.message);
+        });
+      return;
+    }
+    fleet.classList.toggle('arranging', on);
+    arrange.setAttribute('aria-pressed', on ? 'true' : 'false');
+    arrange.textContent = on ? 'Done' : 'Arrange';
+  });
+  fleet.addEventListener('pointerdown', function (e) {
+    if (!fleet.classList.contains('arranging')) return;
+    var c = e.target.closest('.camcard');
+    if (!c) return;
+    e.preventDefault();
+    drag = c;
+    drag.classList.add('dragging');
+    fleet.setPointerCapture(e.pointerId);
+    edge = setInterval(scrollAtEdge, 16);
+  });
+  // Held near the top or bottom of the window, the page scrolls, so a card
+  // can go to a place that is off screen (a phone shows one or two).
+  function scrollAtEdge() {
+    var zone = 70, h = window.innerHeight, dy = 0;
+    if (lastY < zone) dy = -Math.ceil((zone - lastY) / 5);
+    else if (lastY > h - zone) dy = Math.ceil((lastY - (h - zone)) / 5);
+    if (dy) { window.scrollBy(0, dy); place(lastX, lastY); }
+  }
+  fleet.addEventListener('pointermove', function (e) {
+    if (!drag) return;
+    lastX = e.clientX; lastY = e.clientY;
+    place(lastX, lastY);
+  });
+  function place(x, y) {
+    var el = document.elementFromPoint(x, y);
+    var over = el && el.closest('.camcard');
+    if (!over || over === drag || over.parentNode !== fleet) return;
+    var r = over.getBoundingClientRect();
+    // One card per row (List, or Cards on a phone): above or below the
+    // middle; otherwise left or right of it.
+    var oneColumn = fleet.classList.contains('view-list') ||
+      getComputedStyle(fleet).gridTemplateColumns.split(' ').length === 1;
+    var after = oneColumn
+      ? y > r.top + r.height / 2
+      : x > r.left + r.width / 2;
+    fleet.insertBefore(drag, after ? over.nextSibling : over);
+  }
+  function drop() {
+    if (!drag) return;
+    clearInterval(edge);
+    drag.classList.remove('dragging');
+    drag = null;
+  }
+  fleet.addEventListener('pointerup', drop);
+  fleet.addEventListener('pointercancel', drop);
+})();
+</script>
+<script src="{{base}}/assets/mpegts.js"></script>
+<script src="{{base}}/assets/snapshot.js"></script>
+<script src="{{base}}/assets/dashboard.js"></script>
+{{end}}
+
+{{define "cameravideo"}}
+{{if .Tile.Battery}}<div class="cam-video" data-src="{{at (.Tile.Still)}}" data-live="{{at (.Tile.URL)}}" data-battery="1">{{else}}<div class="cam-video"{{if .Tile.Playable}} data-src="{{at (.Tile.URL)}}"{{with .Tile.Fresh}} data-fresh="{{at .}}"{{end}} data-autoplay="1"{{if .Tile.ExternURL}} data-extern="{{at (.Tile.ExternURL)}}"{{end}}{{end}}>{{end}}
+{{/* Filled by dashboard.js, which decodes one frame in the browser and
+     draws it here. It starts empty rather than pointing at the keyframe
+     endpoint: that endpoint serves the raw elementary stream, which no
+     browser can render as an image, so the tag only ever failed. */}}
+<img alt="" hidden>
+{{if .Tile.Playable}}
+<video muted playsinline hidden></video>
+<button type="button" class="play-btn" aria-label="Play {{.Camera}}">&#9654;</button>
+{{if and .Tile.Battery (not .Tile.Still)}}<span class="caption">Asleep. Press play to wake it (uses battery)</span>{{end}}
+{{if .Tile.StillNote}}<span class="still-note">{{.Tile.StillNote}}</span>{{end}}
+{{else}}
+<span class="caption">{{or .Tile.Caption "Waiting for video"}}</span>
+{{end}}
+</div>
+<script>
+window.addEventListener("load", function () {
+  if (window.reostreamSnapshots) reostreamSnapshots(document.querySelectorAll(".cam-video[data-src]"));
+});
+</script>
+{{end}}

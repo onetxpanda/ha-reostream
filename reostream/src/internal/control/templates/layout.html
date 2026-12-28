@@ -1,0 +1,142 @@
+{{define "layout"}}<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+{{/* Where this page is mounted: "" at the root, or a reverse proxy's or
+  Home Assistant ingress's prefix. The scripts under assets/ read it here
+  to build the URLs they fetch; see basepath.go. */}}
+<meta name="reostream-base" content="{{base}}">
+<title>{{.Title}} - reostream</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="{{base}}/assets/style.css">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Crect x='1' y='1' width='22' height='22' rx='6' fill='%2360a5fa'/%3E%3Ccircle cx='12' cy='12' r='6.2' fill='none' stroke='%230b1220' stroke-width='2.2'/%3E%3Ccircle cx='12' cy='12' r='2.4' fill='%230b1220'/%3E%3Ccircle cx='18.3' cy='5.7' r='1.3' fill='%230b1220'/%3E%3C/svg%3E">
+</head>
+<body>
+<div class="sidebar">
+<p class="brand">reostream <span class="version">{{version}}</span></p>
+{{/* Signing in and claiming come before anything the rail links to. */}}
+{{if not (or (eq .Title "Sign in") (eq .Title "Claim this install"))}}
+<button type="button" class="find" id="find-open"><span>Find a setting&hellip;</span><kbd>&#8984;K</kbd></button>
+<nav>
+<ul>
+<li><a href="{{base}}/">Fleet</a></li>
+<li><a href="{{base}}/wall">Wall <span class="tag">beta</span></a></li>
+<li><a href="{{base}}/logs">Logs</a></li>
+<li><a href="{{base}}/settings" data-also="/password /config /settings/ /cameras$">Settings</a></li>
+</ul>
+<h2>Cameras</h2>
+<ul class="cameras">
+{{range fleet}}
+<li><a href="{{base}}/cameras/{{.Name}}" data-rail="{{.Name}}"><span class="dot state-{{.State}}" style="background:currentColor"></span>{{.Name}}</a></li>
+{{end}}
+</ul>
+</nav>
+{{end}}
+</div>
+<main>
+{{if not (or (eq .Title "Sign in") (eq .Title "Claim this install"))}}{{with whatsNew}}
+<section class="whatsnew" aria-label="What's new">
+<div class="whatsnew-head"><h2>What's new since {{.Since}}</h2>
+<form method="post" action="{{base}}/whatsnew/dismiss"><button type="submit" class="quiet">Dismiss</button></form></div>
+<ul>
+{{range .Releases}}<li><a class="mono" href="https://github.com/VoltTech21/reostream/releases/tag/v{{.Version}}" target="_blank" rel="noopener noreferrer">{{.Version}}</a> {{.Text}}</li>
+{{end}}</ul>
+{{if .More}}<p class="hint">And {{.More}} earlier releases: <a href="https://github.com/VoltTech21/reostream/releases" target="_blank" rel="noopener noreferrer">all release notes</a>.</p>{{end}}
+</section>
+{{end}}{{end}}
+{{template "body" .}}
+</main>
+{{if not (or (eq .Title "Sign in") (eq .Title "Claim this install"))}}<script src="{{base}}/assets/livestatus.js"></script>{{end}}
+<script>
+// The rail is the same markup on every page; which entry is current is
+// worked out from the URL rather than passed down by every handler.
+(function () {
+  // Compared without the page's prefix, the same as the data-also
+  // patterns are written.
+  var base = {{base}};
+  var path = location.pathname;
+  if (base && path.indexOf(base + '/') === 0) path = path.slice(base.length);
+  var links = document.querySelectorAll('.sidebar nav a');
+  var best = null;
+  for (var i = 0; i < links.length; i++) {
+    var href = links[i].getAttribute('href');
+    if (base && href.indexOf(base + '/') === 0) href = href.slice(base.length);
+    var also = (links[i].dataset.also || '').split(' ').some(function (p) {
+      if (!p) return false;
+      if (p.slice(-1) === '$') return path === p.slice(0, -1);
+      return path.indexOf(p) === 0;
+    });
+    if (also || path === href || (href !== '/' && path.indexOf(href) === 0)) {
+      if (!best || href.length > best.getAttribute('href').length) best = links[i];
+    }
+  }
+  if (best) best.setAttribute('aria-current', 'page');
+})();
+</script>
+<div class="palette" id="palette" hidden>
+<div class="palette-box" role="dialog" aria-label="Find a setting">
+<input type="search" id="palette-q" placeholder="Find a setting or page" autocomplete="off" spellcheck="false">
+<ul id="palette-list" role="listbox"></ul>
+</div>
+</div>
+<script>
+// "Find a setting": Cmd/Ctrl+K or the box in the rail. Every page, every
+// camera's sections and every setting, matched on all typed words.
+(function () {
+  var items = {{paletteIndex}}, base = {{base}};
+  var pal = document.getElementById('palette'), q = document.getElementById('palette-q'),
+      list = document.getElementById('palette-list'), sel = 0, shown = [];
+  function render() {
+    var words = q.value.toLowerCase().split(/\s+/).filter(Boolean);
+    shown = items.filter(function (it) {
+      var hay = (it.l + ' ' + it.w).toLowerCase();
+      return words.every(function (w) { return hay.indexOf(w) >= 0; });
+    }).slice(0, 40);
+    sel = Math.min(sel, Math.max(shown.length - 1, 0));
+    list.innerHTML = '';
+    shown.forEach(function (it, i) {
+      var li = document.createElement('li');
+      li.setAttribute('role', 'option');
+      if (i === sel) li.setAttribute('aria-selected', 'true');
+      var a = document.createElement('span'); a.className = 'pl'; a.textContent = it.l;
+      var b = document.createElement('span'); b.className = 'pw'; b.textContent = it.w;
+      li.appendChild(a); li.appendChild(b);
+      li.addEventListener('click', function () { location.href = base + it.h; });
+      list.appendChild(li);
+    });
+    if (!shown.length) { var li = document.createElement('li'); li.className = 'none'; li.textContent = 'Nothing matches'; list.appendChild(li); }
+  }
+  function open() { pal.hidden = false; q.value = ''; sel = 0; render(); q.focus(); }
+  function close() { pal.hidden = true; }
+  var findOpen = document.getElementById('find-open');
+  if (findOpen) findOpen.addEventListener('click', open);
+  document.addEventListener('keydown', function (e) {
+    if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); pal.hidden ? open() : close(); return; }
+    if (pal.hidden) return;
+    if (e.key === 'Escape') close();
+    else if (e.key === 'ArrowDown') { sel = Math.min(sel + 1, shown.length - 1); render(); e.preventDefault(); }
+    else if (e.key === 'ArrowUp') { sel = Math.max(sel - 1, 0); render(); e.preventDefault(); }
+    else if (e.key === 'Enter' && shown[sel]) location.href = base + shown[sel].h;
+  });
+  q.addEventListener('input', function () { sel = 0; render(); });
+  pal.addEventListener('click', function (e) { if (e.target === pal) close(); });
+  if (!/Mac|iPhone|iPad/.test(navigator.platform)) document.querySelectorAll('.find kbd').forEach(function (k) { k.textContent = 'Ctrl K'; });
+
+  // The "i" after a setting: hover shows it on a desktop, a tap toggles it.
+  document.addEventListener('click', function (e) {
+    var b = e.target.closest('.info');
+    document.querySelectorAll('.info[aria-expanded="true"]').forEach(function (o) { if (o !== b) o.setAttribute('aria-expanded', 'false'); });
+    if (b) b.setAttribute('aria-expanded', b.getAttribute('aria-expanded') === 'true' ? 'false' : 'true');
+  });
+  // A link to one setting lands on it and marks it briefly.
+  if (location.hash.indexOf('#row-') === 0) {
+    var row = document.getElementById(location.hash.slice(1));
+    if (row) { row.classList.add('found'); setTimeout(function () { row.classList.remove('found'); }, 2000); }
+  }
+})();
+</script>
+</body>
+</html>{{end}}

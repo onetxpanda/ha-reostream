@@ -1,0 +1,61 @@
+{{define "body"}}
+{{template "appsettings-open" "homekit"}}
+{{template "integrations-tabs" "homekit"}}
+{{template "flash" .Flash}}
+<section>
+<div class="sec-head"><h2>Apple Home</h2></div>
+<p class="hint">Puts the cameras in the Home app as one bridge: video, sound, talk and motion. Battery cameras are left out.</p>
+<form method="post" action="{{base}}/settings/homekit">
+<label class="every"><input type="checkbox" name="on" value="1"{{if .Config}} checked{{end}}> Show the cameras in the Home app</label>
+<div class="events-row">
+<label class="field"><span class="label">Bridge name</span><input type="text" name="name" value="{{.Name}}" placeholder="reostream"></label>
+<label class="field"><span class="label">Port{{template "info" "TCP port. Phones find the bridge over mDNS, so use host networking on the same network."}}</span><input type="text" name="port" value="{{if .Port}}{{.Port}}{{end}}" placeholder="{{.Default}}" inputmode="numeric"></label>
+</div>
+<div class="buttonrow"><button type="submit">Save</button></div>
+</form>
+</section>
+{{if .Cameras}}
+<section>
+<div class="sec-head"><h2>Live view</h2></div>
+<p class="hint">Tick a camera to send its main stream instead of its sub: sharper, but heavier. An H.265 main keeps the sub.</p>
+<form method="post" action="{{base}}/settings/homekit/cameras">
+{{range .Cameras}}{{if and .HasMain .HasSub}}<input type="hidden" name="cam" value="{{.Name}}">{{end}}
+<label class="every"><input type="checkbox" name="main" value="{{.Name}}"{{if .Main}} checked{{end}}{{if not (and .HasMain .HasSub)}} disabled{{end}}> {{.Name}}: main stream{{if not .HasMain}} <span class="hint">(no main stream set up)</span>{{else if not .HasSub}} <span class="hint">(main is its only stream)</span>{{end}}</label>
+{{end}}<div class="buttonrow"><button type="submit">Save</button></div>
+</form>
+</section>
+{{end}}
+{{if .Status.Err}}
+<section>
+<p class="hint bad">HomeKit could not start: {{.Status.Err}}</p>
+</section>
+{{end}}
+{{if .Status.On}}
+<section>
+<div class="sec-head"><h2>{{if .Status.Paired}}Paired{{else}}Add to the Home app{{end}}</h2></div>
+{{if .Status.Paired}}
+<div class="setting"><p>Bridge</p><div class="control"><span class="mono">{{.Status.Name}}</span><span class="hint">Paired with a Home app. Everyone in that home sees the cameras.</span></div></div>
+{{else}}
+<div class="hk-add">
+{{.QR}}
+<div>
+<p>In the Home app: <b>+</b>, then <b>Add Accessory</b>, and scan this code. Or tap <b>More options</b>, choose <b>{{.Status.Name}}</b> and enter:</p>
+<p class="hk-code mono">{{.Status.Code}}</p>
+<p class="hint">The Home app warns that the bridge is not certified; choose Add Anyway.</p>
+</div>
+</div>
+{{end}}
+<div class="setting"><p>Cameras</p><div class="control"><span class="mono">{{len .Status.Cameras}}</span><span class="hint">{{range $i, $c := .Status.Cameras}}{{if $i}}, {{end}}{{$c}}{{end}}</span></div></div>
+<div class="setting"><p>Port</p><div class="control"><span class="mono">{{.Status.Port}}</span></div></div>
+</section>
+<section>
+<div class="sec-head"><h2>Reset pairing</h2></div>
+<p class="hint">For a bridge that won't respond. Then remove it from the Home app and add it again with the same code.</p>
+<form method="post" action="{{base}}/settings/homekit/reset">
+<label class="every"><input type="checkbox" name="sure" value="1" required> Forget every paired Home app</label>
+<div class="buttonrow"><button type="submit" class="danger-btn">Reset pairing</button></div>
+</form>
+</section>
+{{end}}
+{{template "appsettings-close"}}
+{{end}}

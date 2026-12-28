@@ -1,0 +1,274 @@
+{{define "body"}}
+<div class="onboard">
+<div class="steps">
+<div class="step"><span class="n">1</span>Claim</div>
+<div class="step" aria-current="step"><span class="n">2</span>Add a camera</div>
+<div class="step"><span class="n">3</span>Point your recorder at it</div>
+</div>
+
+<h1>Find your cameras</h1>
+<p class="subtitle">reostream looks on your network as soon as this page opens. Enter a
+password only for the cameras that ask for one.</p>
+
+{{/* The scan runs on load, from the script below, against the subnets this
+     install already knows are the operator's: the one their browser is on,
+     and the one every camera they have added is on. Nothing to type. */}}
+<div id="discover-result" data-auto='{{.AutoRangesJSON}}'>
+<p class="hint">Looking for cameras&hellip;</p>
+</div>
+
+<details class="card">
+<summary>Search a different network</summary>
+<form id="discover-form">
+<div style="display:grid;grid-template-columns:1fr auto;gap:12px;align-items:end">
+<label class="field"><span class="label">Network to search</span>
+<input name="range" value="{{.Prefill}}" placeholder="192.168.1.0/24" required></label>
+<button type="submit" class="quiet">Search</button>
+</div>
+<p class="hint">Up to a /24. Paste a camera's address to search its network: <code>192.0.2.11</code> searches <code>192.0.2.0/24</code>.</p>
+</form>
+</details>
+
+<details class="card">
+<summary>Add a camera by its address</summary>
+<p class="hint">For a username other than <code>admin</code>, or a camera the scan can't reach. Nothing is saved until you press Add.</p>
+<form id="probe-form">
+<div style="display:grid;grid-template-columns:1fr 1fr;gap:12px">
+<label class="field"><span class="label">Address</span><input name="address" placeholder="192.168.1.50" required></label>
+<label class="field"><span class="label">Call it</span><input name="name" id="add-label" required></label>
+<label class="field"><span class="label">Username</span><input name="username" value="admin"></label>
+<label class="field"><span class="label">Password</span><input type="password" name="password"></label>
+</div>
+<input type="hidden" name="services" value="0">
+<label class="check"><input type="checkbox" name="services" value="1" checked> Turn on the web page (for lights, siren, clock and other settings) and, on a camera with a second lens, RTSP (for that lens), if they are off</label>
+<button type="submit" class="quiet">Look up this address</button>
+</form>
+<div id="result"></div>
+<form id="add-camera" method="post" action="{{base}}/cameras/add" hidden>
+<input type="hidden" name="address" id="add-address">
+<input type="hidden" name="username" id="add-username">
+<input type="hidden" name="password" id="add-password">
+<input type="hidden" name="name" id="add-name">
+<input type="hidden" name="one_connection" id="add-one-connection" value="0">
+<div id="streams" class="card"></div>
+<button type="submit">Add</button>
+</form>
+</details>
+
+<details class="card" id="battery-add">
+<summary>Add a battery camera by its UID</summary>
+<p class="hint">For a battery camera the scan can't reach, such as on another VLAN. The UID is on its sticker. <a href="https://github.com/VoltTech21/reostream/blob/main/docs/setup.md#adding-one-the-search-does-not-find" target="_blank" rel="noopener noreferrer">See the docs</a>.</p>
+<form id="battery-form">
+<div style="display:grid;grid-template-columns:1fr 1fr;gap:12px">
+<label class="field"><span class="label">Address</span><input name="address" placeholder="192.168.1.60" required></label>
+<label class="field"><span class="label">UID</span><input name="uid" placeholder="9527000XXXXXXXXX" required autocomplete="off"></label>
+<label class="field"><span class="label">Call it</span><input name="name" required></label>
+<label class="field"><span class="label">Username</span><input name="username" value="admin"></label>
+<label class="field"><span class="label">Password</span><input type="password" name="password"></label>
+</div>
+<button type="submit" class="quiet">Add this camera</button>
+</form>
+<div id="battery-result"></div>
+</details>
+
+</div>
+
+
+<script>
+// --- The automatic scan, on load -----------------------------------------
+//
+// The ranges to scan come from the server (the subnets it knows are the
+// operator's) plus whatever was last searched by hand in this browser.
+var discoverResult = document.getElementById('discover-result');
+
+function autoRanges() {
+  var ranges = [];
+  try { ranges = JSON.parse(discoverResult.dataset.auto || '[]'); } catch (e) { ranges = []; }
+  try {
+    var saved = localStorage.getItem('reostream.sweepRange');
+    if (saved && ranges.indexOf(saved) === -1) ranges.push(saved);
+  } catch (e) { /* private window; the server's ranges stand */ }
+  return ranges;
+}
+
+async function scan(ranges) {
+  if (!ranges.length) {
+    discoverResult.innerHTML = '<p class="hint">No network to scan yet. Add a camera by its address below.</p>';
+    return;
+  }
+  var body = new URLSearchParams();
+  ranges.forEach(function (r) { body.append('range', r); });
+  discoverResult.innerHTML = '<p class="hint searching"><span class="spinner" aria-hidden="true"></span>' +
+    'Searching ' + ranges.map(function (r) { return '<code>' + r + '</code>'; }).join(', ') +
+    ' <span class="search-elapsed"></span></p>';
+  var started = Date.now();
+  var elapsed = discoverResult.querySelector('.search-elapsed');
+  var tick = setInterval(function () {
+    elapsed.textContent = Math.round((Date.now() - started) / 1000) + 's';
+  }, 1000);
+  try {
+    var resp = await fetch('{{base}}/setup/discover', {method: 'POST', body: body});
+    discoverResult.innerHTML = await resp.text();
+  } catch (e) {
+    discoverResult.innerHTML = '<p class="outcome-refused">The scan could not be reached. ' +
+      'Reload the page to try again.</p>';
+  } finally {
+    clearInterval(tick);
+  }
+}
+
+scan(autoRanges());
+
+// --- A password for one camera that needed one ---------------------------
+//
+// The field has no name, so it never rode along with the add form. The
+// Connect button posts just this camera's address and password to
+// /setup/identify, and swaps the card for what comes back.
+document.addEventListener('click', async function (e) {
+  var button = e.target.closest('.cam-connect');
+  if (!button) return;
+  var card = button.closest('.found-camera');
+  var addr = card.dataset.address;
+  var passField = card.querySelector('.cam-pass');
+  var typed = passField ? passField.value : '';
+  var userField = card.querySelector('.cam-user');
+  var user = (userField && userField.value.trim()) || 'admin';
+  var body = new URLSearchParams();
+  body.set('address', addr);
+  body.set('username', user);
+  body.set('password', typed);
+  button.disabled = true;
+  var was = button.textContent;
+  button.textContent = 'Connecting…';
+  try {
+    var resp = await fetch('{{base}}/setup/identify', {method: 'POST', body: body});
+    card.outerHTML = await resp.text();
+    // Carry the password the operator just typed into the card that came
+    // back, so Add sends it with this camera. The server never put it in
+    // the response (it must not); the page holds it and sets it here. If
+    // the camera still needs a password (wrong one), the replacement card
+    // has no such field and this is a no-op, leaving them to try again.
+    var fresh = discoverResult.querySelector('.found-camera[data-address="' + addr + '"]');
+    if (fresh) {
+      // Prefix match: an NVR's card carries one pair per channel, named
+      // "password.<address>#<channel>".
+      fresh.querySelectorAll('input[name^="password.' + addr + '"]').forEach(function (h) { h.value = typed; });
+      fresh.querySelectorAll('input[name^="username.' + addr + '"]').forEach(function (h) { h.value = user; });
+    }
+  } catch (err) {
+    button.disabled = false;
+    button.textContent = was;
+  }
+});
+
+// --- A battery camera by its UID -----------------------------------------
+//
+// The same add the scan's cards use: /setup/add-found keyed by address,
+// with the UID marking it a battery camera, so the login check and the
+// streamless add are the scan's own.
+var batteryForm = document.getElementById('battery-form');
+batteryForm.addEventListener('submit', async function (e) {
+  e.preventDefault();
+  var f = batteryForm, addr = f.address.value.trim();
+  var body = new URLSearchParams();
+  body.set('add', addr);
+  body.set('name.' + addr, f.name.value.trim());
+  body.set('uid.' + addr, f.uid.value.trim());
+  body.set('username.' + addr, f.username.value.trim() || 'admin');
+  body.set('password.' + addr, f.password.value);
+  var out = document.getElementById('battery-result');
+  out.innerHTML = '<p class="hint searching"><span class="spinner" aria-hidden="true"></span>Waking the camera to check its login&hellip;</p>';
+  try {
+    var resp = await fetch('{{base}}/setup/add-found', {method: 'POST', body: body});
+    out.innerHTML = await resp.text();
+  } catch (err) {
+    out.innerHTML = '<p class="outcome-refused">reostream could not be reached. Try again.</p>';
+  }
+});
+
+// --- Search a different network, by hand ---------------------------------
+var discoverForm = document.getElementById('discover-form');
+discoverForm.addEventListener('submit', function (e) {
+  e.preventDefault();
+  var range = discoverForm.range.value.trim();
+  try { localStorage.setItem('reostream.sweepRange', range); } catch (e) { /* ignore */ }
+  scan([range]);
+});
+
+// --- Adding the ticked cameras, in one request ---------------------------
+document.addEventListener('submit', async function (e) {
+  var form = e.target.closest('#add-found');
+  if (!form) return;
+  e.preventDefault();
+  var body = new URLSearchParams(new FormData(form));
+  var button = form.querySelector('button');
+  button.disabled = true;
+  try {
+    var resp = await fetch('{{base}}/setup/add-found', {method: 'POST', body: body});
+    discoverResult.innerHTML = await resp.text();
+  } finally {
+    button.disabled = false;
+  }
+});
+
+// --- Add one camera by address (the fold-away) ---------------------------
+var probeForm = document.getElementById('probe-form');
+var result = document.getElementById('result');
+var add = document.getElementById('add-camera');
+var streams = document.getElementById('streams');
+
+probeForm.addEventListener('submit', async function (e) {
+  e.preventDefault();
+  var body = new URLSearchParams(new FormData(probeForm));
+  result.innerHTML = '<p class="hint">Asking the camera&hellip;</p>';
+  var resp = await fetch('{{base}}/setup/probe', {method: 'POST', body: body, headers: {'Accept': 'application/json'}});
+  var found = await resp.json();
+  renderProbe(found);
+});
+
+function renderProbe(found) {
+  if (found.error) {
+    result.innerHTML = '<p class="outcome-refused"></p>';
+    result.querySelector('p').textContent = found.error;
+    add.hidden = true;
+    return;
+  }
+  result.innerHTML = '';
+  if (found.services_on) {
+    var ok = document.createElement('p');
+    ok.className = 'outcome-accepted';
+    ok.textContent = 'Turned on ' + found.services_on + ' on this camera, which reostream needs.';
+    result.appendChild(ok);
+  }
+  if (found.note) {
+    var note = document.createElement('p');
+    note.className = 'hint';
+    note.textContent = found.note;
+    result.appendChild(note);
+  }
+  streams.innerHTML = '<div class="discovered"></div>';
+  var list = streams.firstChild;
+  found.streams.forEach(function (s) {
+    var label = document.createElement('label');
+    label.innerHTML = '<input type="checkbox" name="streams" checked>' +
+      '<span class="name"></span><span class="what"></span>';
+    label.querySelector('input').value = s.name;
+    label.querySelector('.name').textContent = s.name;
+    label.querySelector('.what').textContent = s.detail;
+    list.appendChild(label);
+  });
+  carryCredentials();
+  document.getElementById('add-one-connection').value = found.one_connection ? '1' : '0';
+  add.hidden = false;
+}
+
+// The password lives only in the form the operator filled in: no response
+// from the server ever carries it back.
+function carryCredentials() {
+  document.getElementById('add-address').value = probeForm.address.value;
+  document.getElementById('add-username').value = probeForm.username.value;
+  document.getElementById('add-password').value = probeForm.password.value;
+  document.getElementById('add-name').value = probeForm.name.value;
+}
+</script>
+{{end}}

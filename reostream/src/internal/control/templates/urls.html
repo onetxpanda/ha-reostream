@@ -1,0 +1,45 @@
+{{define "body"}}
+<h1>Point your recorder at these</h1>
+{{if .URLs.Open}}
+<p class="outcome-refused" id="open-streams">These streams have no login, so anyone on your network can watch them{{if .URLs.RTSP}}, and talk through a camera's speaker over RTSP{{end}}. Set a <code>username</code> and <code>password</code> under <code>[rtsp]</code> on the <a href="{{base}}/config">config page</a>; they then guard the RTSP and HTTP streams both, and go in your recorder's URLs.</p>
+{{end}}
+
+{{if .Error}}
+<p class="state-down">
+Could not read the config: {{.Error}}. Fix it on the
+<a href="{{base}}/config">config page</a> before trusting anything below.
+</p>
+{{end}}
+
+<div class="card">
+<h2>Frigate</h2>
+<p>Paste into your Frigate config. The sub stream does detection and the main stream records.</p>
+<pre style="border:1px solid var(--line);padding:.5rem;border-radius:6px;overflow:auto">{{.URLs.Frigate}}</pre>
+</div>
+
+<div class="card">
+{{if .URLs.RTSP}}
+<h2>RTSP</h2>
+<p>For Blue Iris, Synology, or anything that takes an RTSP URL.</p>
+<ul class="url-list">{{range .URLs.RTSP}}<li><code>{{.}}</code></li>{{end}}</ul>
+{{else}}
+<h2>RTSP</h2>
+<p>No RTSP output is configured. Add an <code>[rtsp]</code> section on the
+<a href="{{base}}/config">config page</a> and list the streams to serve on each camera.</p>
+{{end}}
+</div>
+
+<div class="card">
+<h2>Anything else</h2>
+<p>These play in VLC and mpv directly.</p>
+<ul class="url-list">{{range .URLs.HTTP}}<li><code>{{.}}</code></li>{{end}}</ul>
+</div>
+
+<div class="card">
+<h2>Snapshots</h2>
+<p>A JPEG the camera takes itself, on this page's address and behind its login. A battery camera wakes for it, so the picture is current. Add <code>?stream=sub</code> for the small one.</p>
+<ul class="url-list">{{range fleet}}<li><a href="{{base}}/cameras/{{.Name}}/snapshot.jpg"><code>{{base}}/cameras/{{.Name}}/snapshot.jpg</code></a></li>{{end}}</ul>
+</div>
+
+<p><a href="{{base}}/">Watch it work</a></p>
+{{end}}

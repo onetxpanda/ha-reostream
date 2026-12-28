@@ -1,0 +1,71 @@
+{{/*
+  blocks.html: the raw documents, rebuilt as a list rather than a table.
+
+  The old page opened with a paragraph of protocol talk and a four-term
+  legend the reader had to learn before the table meant anything. This one
+  says what each document IS in words, and what writing it actually does
+  in words, on the row itself. The confidence vocabulary still exists in
+  Go; it is rendered as a sentence (PairRow.Effect) and a color, and the
+  word itself is no longer the only thing carrying the meaning.
+
+  Nothing about the write path changed: the body posted is always .Seed as
+  edited here, so this form can only send what serveBlocks just read from
+  the camera.
+*/}}
+{{define "body"}}
+{{template "camsettings-open" .Head}}
+
+{{if .Err}}<p class="outcome-refused">{{.Err}}</p>{{end}}
+
+<p>Every setting document this camera will hand over, and the write that puts it back. Use this when the curated settings do not cover what you need.</p>
+<details class="help">
+<summary><span class="mark">?</span>How to read &ldquo;what happens if I write this&rdquo;</summary>
+<p>Each line says what was actually observed on a camera, not what the camera answered. A write can return 200 and do nothing, so a success reply is never treated as proof here. reostream only ever writes back the document the camera just sent, with your edit in it.</p>
+</details>
+
+{{range .Pairs}}
+<details class="card document">
+<summary>
+<div class="docrow">
+<div>
+<h3>{{.Title}}</h3>
+<code>{{.Name}} ({{.Get}}) &rarr; {{.SetName}} ({{.Set}})</code>
+</div>
+<div class="what">
+<span class="dot confidence-{{.Confidence.Slug}}" style="background:currentColor" title="{{.Confidence}}"></span>
+<p>{{.Effect}}</p>
+</div>
+<span class="tag">{{if .Editable}}Open document{{else}}Not read on this probe{{end}}</span>
+</div>
+</summary>
+{{if .Editable}}
+<form method="post" action="{{base}}/cameras/{{$.Camera.Name}}/write/{{.Set}}">
+<textarea name="body" rows="10" class="doc">{{.Seed}}</textarea>
+<input type="hidden" name="verify" value="true">
+<div style="display:flex;align-items:center;gap:12px;margin-top:12px">
+<button type="submit">Write, then read it back</button>
+<span class="hint">Edit a value above. Everything else goes back exactly as the camera sent it.</span>
+</div>
+</form>
+{{else}}
+<p class="hint">No usable 200 for this document on this probe, so there is nothing to edit.</p>
+{{end}}
+</details>
+{{end}}
+
+<details class="card">
+<summary class="hint">every readable block, as the camera answered</summary>
+<p class="hint">A message this model doesn't implement answers 405, so asking for every known message is safe.</p>
+{{range .Blocks}}
+<h3>{{.Name}} <code>({{.ID}})</code></h3>
+{{if .HungUp}}
+<p class="hint">no answer</p>
+{{else if eq .Status 200}}
+<pre class="doc">{{.XML}}</pre>
+{{else}}
+<p class="hint">status {{.Status}}</p>
+{{end}}
+{{end}}
+</details>
+{{template "camsettings-close"}}
+{{end}}

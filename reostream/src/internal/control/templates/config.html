@@ -1,0 +1,22 @@
+{{define "body"}}
+{{template "appsettings-open" "config"}}
+<section>
+<div class="sec-head"><h2>Config file</h2></div>
+<p class="hint">The file on disk. A broken file is refused before it is written.</p>
+{{if .Error}}<p class="outcome-refused">{{.Error}}</p>{{end}}
+<form method="post" action="{{base}}/config">
+<div class="editor">
+<div class="filebar">
+<code>{{.Path}}</code>
+</div>
+<textarea name="toml" rows="24">{{.Text}}</textarea>
+<div class="savebar">
+<span class="dot"></span>
+<span>{{if .Saved}}Saved. {{.ReloadNote}}{{else}}Parses.{{if .RestartNote}} {{.RestartNote}}{{end}}{{end}}</span>
+<button type="submit">Save and apply</button>
+</div>
+</div>
+</form>
+</section>
+{{template "appsettings-close"}}
+{{end}}
